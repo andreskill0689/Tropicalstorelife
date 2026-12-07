@@ -36,7 +36,9 @@ small{color:#a89c7e}
 <body>
 <header>
   <h1>🥇 Gold Scanner XAUUSD</h1>
-  <select id="src"><option value="synthetic">Datos sintéticos (control)</option><option value="csv">Mi CSV de velas XAUUSD</option></select>
+  <select id="src"><option value="live">Oro en vivo (PAXG/USDT, Binance)</option><option value="synthetic">Datos sintéticos (control)</option><option value="csv">Mi CSV de velas XAUUSD</option></select>
+  <select id="tf"><option>1m</option><option selected>5m</option><option>15m</option><option>1h</option></select>
+  <label style="font-size:12px"><input type="checkbox" id="notif"> Avisar señal</label>
   <input type="file" id="csv" accept=".csv,.txt" style="display:none;max-width:180px">
   <button id="go">Escanear</button>
   <small id="status"></small>
@@ -49,7 +51,7 @@ small{color:#a89c7e}
 </div>
 <div>
   <div class="kes">
-    <div class="kh"><span>◉ GOLD SCANNER</span><span><span class="chip">XAUUSD</span><span class="chip">LIVE*</span></span></div>
+    <div class="kh"><span>◉ GOLD SCANNER</span><span><span class="chip">XAUUSD</span><span class="chip">LIVE</span></span></div>
     <div class="scan"><div class="t wait" id="sig">SCANNING</div><small id="why"></small></div>
     <div class="tiles">
       <div class="tile"><small>Entrada</small><b id="en">–</b></div>
@@ -80,13 +82,15 @@ small{color:#a89c7e}
     <div class="row"><span>Máx. drawdown</span><b id="dd">–</b></div>
     <div class="row"><span>Win rate mínimo para no perder</span><b id="be">–</b></div>
     <div id="verdict" class="verdict meh">–</div>
-    <div class="warn">Si SL y TP caen en la misma vela se cuenta como pérdida (criterio conservador). El spread se descuenta de cada operación. *"LIVE" = última vela cargada, no es tiempo real. No es una recomendación de inversión: el oro apalancado puede liquidar tu cuenta.</div>
+    <div class="warn">Si SL y TP caen en la misma vela se cuenta como pérdida (criterio conservador). El spread se descuenta de cada operación. PAXG es un token de oro: su precio difiere unos dólares del XAUUSD de tu broker, usa los niveles como referencia y confirma en tu plataforma. No es una recomendación de inversión: el oro apalancado puede liquidar tu cuenta.</div>
   </div>
 </div>
 </main>
 <script>
 const $=id=>document.getElementById(id);
-let csvData=null;
+let csvData=null,lastSig='',timer=null;
+async function loadLive(tf){const r=await fetch('https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval='+tf+'&limit=1000');
+  if(!r.ok)throw new Error('HTTP '+r.status);const k=await r.json();k.pop();return k.map(x=>({o:+x[1],h:+x[2],l:+x[3],c:+x[4]}))}
 function synthetic(n=1500){let p=2650,vol=.0012,out=[];
   for(let i=0;i<n;i++){vol=Math.max(.0004,Math.min(.003,vol*(1+(Math.random()-.5)*.1)));
     const o=p,c=o*(1+(Math.random()-.5)*2*vol*1.7);
@@ -137,13 +141,15 @@ function drawEq(curve){const cv=$('eq'),dpr=devicePixelRatio||1,W=cv.clientWidth
   g.strokeStyle='#3a3220';g.beginPath();g.moveTo(0,y(0));g.lineTo(W,y(0));g.stroke();
   g.strokeStyle=curve[curve.length-1]>=0?'#37d67a':'#ff5a4d';g.lineWidth=2;g.beginPath();
   curve.forEach((v,k)=>{const x=k/(Math.max(1,curve.length-1))*W;k?g.lineTo(x,y(v)):g.moveTo(x,y(v))});g.stroke()}
-function run(){
-  let d;if($('src').value==='csv'){if(!csvData||csvData.length<120){$('status').textContent='Carga un CSV (open,high,low,close) con 120+ velas';return}d=csvData;$('status').textContent=d.length+' velas · datos reales'}
+async function run(){
+  let d;if($('src').value==='live'){try{$('status').textContent='cargando…';d=await loadLive($('tf').value);$('status').textContent=d.length+' velas cerradas · oro real (PAXG) · '+new Date().toLocaleTimeString()}catch(e){$('status').textContent='Sin datos en vivo ('+e.message+'). Abre el archivo en tu navegador local, no en claude.ai.';return}}
+  else if($('src').value==='csv'){if(!csvData||csvData.length<120){$('status').textContent='Carga un CSV (open,high,low,close) con 120+ velas';return}d=csvData;$('status').textContent=d.length+' velas · datos reales'}
   else{d=synthetic();$('status').textContent=d.length+' velas · SINTÉTICO (azar)'}
   const I=compute(d),last=d.length-1,spread=+$('spr').value||0,{s,why}=sigAt(d,I,last),a=I.A[last],x=d[last];
   const el=$('sig');el.className='t wait';el.textContent='SCANNING';['en','sl','tp'].forEach(k=>$(k).textContent='…');$('reasons').innerHTML='';
   setTimeout(()=>{const buy=s>=THR,sell=s<=-THR;el.className='t '+(buy?'buy':sell?'sell':'wait');el.textContent=buy?'BUY ▲':sell?'SELL ▼':'NO TRADE';
     $('why').textContent='Fuerza '+Math.abs(s)+' (mín. '+THR+')';
+    const key=(buy?'BUY':sell?'SELL':'')+'@'+d.length;if((buy||sell)&&key!==lastSig&&$('notif').checked&&window.Notification&&Notification.permission==='granted'){new Notification('XAUUSD '+(buy?'BUY ▲':'SELL ▼'),{body:'Entrada '+x.c.toFixed(2)+' · SL '+(x.c-(buy?1:-1)*SLM*a).toFixed(2)+' · TP '+(x.c+(buy?1:-1)*TPM*a).toFixed(2)})}if(buy||sell)lastSig=key;
     $('reasons').innerHTML=why.map(([a,b])=>`<div class="row"><span>${a}</span><b>${b}</b></div>`).join('');
     if(buy||sell){const dir=buy?1:-1;$('en').textContent=x.c.toFixed(2);$('sl').textContent=(x.c-dir*SLM*a).toFixed(2);$('tp').textContent=(x.c+dir*TPM*a).toFixed(2);
       const rd=(+$('bal').value)*(+$('risk').value)/100,dist=SLM*a+spread;$('rd').textContent='$'+rd.toFixed(2);$('sd').textContent='$'+dist.toFixed(2)+' / oz';$('lot').textContent=Math.max(0.01,Math.floor(rd/(dist*100)*100)/100).toFixed(2)}
@@ -159,8 +165,10 @@ function run(){
   else{v.className='verdict meh';v.textContent='Indistinguible del azar (t='+st.t.toFixed(1)+'): sin ventaja demostrada.'}
   drawChart(d,I,marks);drawEq(st.curve)}
 $('src').onchange=()=>{$('csv').style.display=$('src').value==='csv'?'':'none';if($('src').value!=='csv')run()};
+$('tf').onchange=run;$('notif').onchange=()=>{if($('notif').checked&&window.Notification)Notification.requestPermission()};
+setInterval(()=>{if($('src').value==='live')run()},30000);
 $('csv').onchange=e=>{const f=e.target.files[0];if(f)f.text().then(t=>{csvData=parseCSV(t);run()})};
-$('go').onclick=run;['bal','risk','spr'].forEach(k=>$(k).onchange=run);addEventListener('resize',run);run();
+$('go').onclick=run;['bal','risk','spr'].forEach(k=>$(k).onchange=run);addEventListener('resize',()=>{if($('src').value!=='live')run()});run();
 </script>
 </body>
 </html>
