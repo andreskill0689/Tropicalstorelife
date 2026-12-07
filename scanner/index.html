@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Scanner honesto + Backtester</title>
+<meta name="claude:search" content="Technical-analysis signal scanner with a glass-style dark panel and a candlestick chart. It computes EMA, RSI, MACD, Bollinger and candle patterns, then backtests the same rules on historical candles and shows real wins, losses, win rate and break-even versus a binary-options payout. Load your own candle CSV or use random control data. Similar to a trading signal overlay, but with honest statistics.">
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#0b0d17;color:#e6e8f2;font:14px/1.4 system-ui,sans-serif}
@@ -49,12 +50,14 @@ small{color:#9aa3c7}
 <header>
   <h1>📊 Scanner honesto</h1>
   <select id="src">
-    <option value="binance">Binance (datos reales)</option>
     <option value="synthetic">Datos sintéticos aleatorios (control)</option>
+    <option value="csv">Mi CSV de velas (datos reales)</option>
+    <option value="binance">Binance directo (solo fuera de claude.ai)</option>
   </select>
   <select id="sym"><option>BTCUSDT</option><option>ETHUSDT</option><option>EURUSDT</option><option>SOLUSDT</option></select>
   <select id="tf"><option>1m</option><option>5m</option><option>15m</option><option>1h</option></select>
   <select id="payout"><option value="0.92">Payout 92%</option><option value="0.85">Payout 85%</option><option value="0.80">Payout 80%</option></select>
+  <label id="csvl" style="display:none"><input type="file" id="csv" accept=".csv,.txt" style="max-width:190px"></label>
   <button id="go">Escanear / Backtest</button>
   <small id="status"></small>
 </header>
@@ -99,6 +102,10 @@ async function loadBinance(sym,tf){
   if(!r.ok) throw new Error('Binance HTTP '+r.status);
   return (await r.json()).map(k=>({t:k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4]}));
 }
+let csvData=null;
+function parseCSV(t){const out=[];for(const ln of t.split(/\r?\n/)){const p=ln.split(/[,;\t]/).map(x=>parseFloat(x));
+  const n=p.filter(x=>!isNaN(x));if(n.length<4)continue;const v=n.length>=5?n.slice(1,5):n.slice(0,4);
+  out.push({t:out.length,o:v[0],h:v[1],l:v[2],c:v[3]})}return out}
 function synthetic(n=1000){
   let p=100,out=[],t=Date.now()-n*60000;
   for(let i=0;i<n;i++){
@@ -170,8 +177,8 @@ function draw(d,I,bt){
 async function run(){
   $('status').textContent='cargando…';
   let d;try{
-    d=$('src').value==='binance'?await loadBinance($('sym').value,$('tf').value):synthetic();
-    $('status').textContent=d.length+' velas · '+($('src').value==='binance'?'datos reales':'SINTÉTICO');
+    const sv=$('src').value;if(sv==='csv'){if(!csvData||csvData.length<60)throw new Error('carga un CSV con al menos 60 velas (open,high,low,close)');d=csvData}else d=sv==='binance'?await loadBinance($('sym').value,$('tf').value):synthetic();
+    $('status').textContent=d.length+' velas · '+($('src').value==='synthetic'?'SINTÉTICO (azar)':'datos reales');
   }catch(e){$('status').textContent='Error: '+e.message+' (usa datos sintéticos)';return}
   const I=compute(d),pay=+$('payout').value,bt=backtest(d,I,pay),last=d.length-1;
   const {s,why}=signalAt(d,I,last);
@@ -205,6 +212,8 @@ async function run(){
   else{v.className='verdict meh';v.textContent='Indistinguible del azar: no hay evidencia de ventaja ('+bt.n+' operaciones).'}
   draw(d,I,bt);
 }
+$('src').onchange=()=>{$('csvl').style.display=$('src').value==='csv'?'':'none';if($('src').value!=='csv')run()};
+$('csv').onchange=e=>{const f=e.target.files[0];if(!f)return;f.text().then(t=>{csvData=parseCSV(t);run()})};
 $('go').onclick=run;addEventListener('resize',()=>$('go').click());run();
 </script>
 </body>
