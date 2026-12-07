@@ -26,6 +26,23 @@ canvas{width:100%;height:380px;display:block}
 .verdict{padding:10px;border-radius:10px;margin-top:8px;font-weight:600}
 .bad{background:#3a1713;color:#ff8a80}.ok{background:#12301f;color:#7dffb0}.meh{background:#2b2a14;color:#ffe27a}
 small{color:#9aa3c7}
+
+.stage{position:relative}
+.badge{position:absolute;left:38%;top:34%;display:flex;background:rgba(10,14,28,.85);border:1px solid #4fd8c8;border-radius:16px;box-shadow:0 0 24px #2dd4bf55;padding:8px 20px;gap:22px;backdrop-filter:blur(6px)}
+.badge div{text-align:center}.badge small{letter-spacing:2px;font-size:10px}.badge b{display:block;font:600 34px/1 ui-monospace,monospace}
+.kes{background:linear-gradient(160deg,#1a2230,#0d121c);border:1px solid #2c3a4a;border-radius:20px;padding:14px;box-shadow:0 10px 40px #0008}
+.kh{display:flex;justify-content:space-between;align-items:center;font-weight:700;letter-spacing:1px;font-size:13px}
+.chip{font-size:10px;background:#1e2b36;border:1px solid #33505a;border-radius:99px;padding:2px 8px;margin-left:4px;color:#7ee0d0}
+.scan{margin:12px 0;border:1px solid #33414f;border-radius:16px;padding:14px;background:#111924}
+.scan .t{font:300 34px/1 system-ui;letter-spacing:2px;display:flex;gap:12px;align-items:center}
+.scan .t.call{color:#37d67a}.scan .t.put{color:#ff5a4d}.scan .t.wait{color:#dfe6ef}
+.bars{display:flex;gap:6px;margin-top:10px}.bars i{flex:1;height:5px;border-radius:3px;background:#2a3542}
+.bars i.on{background:#4fd8c8}.bars.put i.on{background:#ff5a4d}.bars.call i.on{background:#37d67a}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tile{border:1px solid #2c3a4a;border-radius:14px;padding:9px 11px;background:#111924}
+.tile small{display:block;font-size:10px}.tile b{font-size:14px}
+.kf{text-align:center;font-size:10px;color:#9aa3c7;margin-top:10px}
+@keyframes sp{to{transform:rotate(360deg)}}.spin{display:inline-block;animation:sp 1s linear infinite}
 </style>
 </head>
 <body>
@@ -42,14 +59,22 @@ small{color:#9aa3c7}
   <small id="status"></small>
 </header>
 <main>
-  <div class="card"><canvas id="c"></canvas>
+  <div class="card"><div class="stage"><canvas id="c"></canvas><div class="badge"><div><small>WINS</small><b class="call" id="bw">0</b></div><div><small>LOSSES</small><b class="put" id="bl">0</b></div></div></div>
     <div class="warn">Backtest: señal al cierre de cada vela, resultado = cierre de la vela siguiente vs. cierre de la señal (expiración de 1 vela). Sin look-ahead.</div>
   </div>
   <div>
-    <div class="card">
-      <small>SEÑAL ACTUAL (vela cerrada)</small>
-      <div class="sig wait" id="sig">—</div>
-      <div id="reasons"></div>
+    <div class="kes">
+      <div class="kh"><span>◉ HONEST SCANNER</span><span><span class="chip">LIVE</span><span class="chip" id="cs">–</span><span class="chip" id="ct">–</span></span></div>
+      <div class="scan"><div class="t wait" id="sig"><span class="spin">⌕</span> SCANNING</div>
+        <small>Signal strength</small><div class="bars" id="bars"><i></i><i></i><i></i></div></div>
+      <div class="tiles">
+        <div class="tile"><small>Trend</small><b id="k1">–</b></div>
+        <div class="tile"><small>Last candle</small><b id="k2">–</b></div>
+        <div class="tile"><small>Pattern</small><b id="k3">–</b></div>
+        <div class="tile"><small>Quality</small><b id="k4">–</b></div>
+      </div>
+      <div id="reasons" style="margin-top:8px;font-size:12px"></div>
+      <div class="kf">Not a trading recommendation</div>
     </div>
     <div class="card" style="margin-top:14px">
       <small>RESULTADO REAL DE LA ESTRATEGIA (histórico)</small>
@@ -150,10 +175,25 @@ async function run(){
   }catch(e){$('status').textContent='Error: '+e.message+' (usa datos sintéticos)';return}
   const I=compute(d),pay=+$('payout').value,bt=backtest(d,I,pay),last=d.length-1;
   const {s,why}=signalAt(d,I,last);
-  const el=$('sig');
-  el.textContent=s>=THR?'CALL ▲ (fuerza '+s+')':s<=-THR?'PUT ▼ (fuerza '+Math.abs(s)+')':'SIN SEÑAL';
-  el.className='sig '+(s>=THR?'call':s<=-THR?'put':'wait');
-  $('reasons').innerHTML=why.map(([a,b])=>`<div class="row"><span>${a}</span><b>${b}</b></div>`).join('')||'<small>Sin condiciones activas</small>';
+  const el=$('sig'),x=d[last],pt=why.find(r=>/Envolvente|Martillo|Estrella/.test(r[0]));
+  $('cs').textContent=$('sym').value;$('ct').textContent=$('tf').value;
+  el.className='t wait';el.innerHTML='<span class="spin">⌕</span> SCANNING';
+  $('bars').className='bars';[...$('bars').children].forEach(i=>i.className='');
+  ['k1','k2','k3','k4'].forEach(k=>$(k).textContent='…');
+  $('reasons').innerHTML='';
+  setTimeout(()=>{
+    const up=s>=THR,dn=s<=-THR;
+    el.className='t '+(up?'call':dn?'put':'wait');
+    el.textContent=up?'CALL ▲':dn?'PUT ▼':'NO SIGNAL';
+    $('bars').className='bars '+(up?'call':dn?'put':'');
+    [...$('bars').children].forEach((i,k)=>i.className=k<Math.min(3,Math.abs(s)-1)+(Math.abs(s)>=THR?0:-9)?'on':'');
+    $('k1').textContent=I.e9[last]>I.e21[last]?'Up ↑':'Down ↓';
+    $('k2').textContent=x.c>=x.o?'Bullish':'Bearish';
+    $('k3').textContent=pt?pt[0]:'None';
+    $('k4').textContent=Math.abs(s)>=4?'High':Math.abs(s)>=3?'Medium':Math.abs(s)>=2?'Low':'—';
+    $('reasons').innerHTML=why.map(([a,b])=>`<div class="row"><span>${a}</span><b>${b}</b></div>`).join('');
+  },1200);
+  $('bw').textContent=bt.w;$('bl').textContent=bt.l;
   $('w').textContent=bt.w;$('l').textContent=bt.l;
   $('wr').textContent=(bt.p*100).toFixed(1)+'%';
   $('be').textContent=(bt.be*100).toFixed(1)+'%';
